@@ -3,7 +3,7 @@
 | App | For | What it does |
 | --- | --- | --- |
 | `AzoriaSupport.exe` | Customers | Shows an ID and a one-time password. Can only receive a connection, runs without installing. |
-| `AzoriaTechnician-install.exe` | Azoria staff | Installs the full client: enter a customer's ID and password to connect. It does not run without installing. |
+| `AzoriaTechnician-install.exe` | Azoria staff | Installs the connecting app: enter a customer's ID and password to connect. Nobody can connect to it, and it does not run without installing. It asks the technician for a preferred name, which the customer sees on connection. |
 
 Both come from the same source. `AZORIA_VARIANT=support` or `technician` selects one at build time; with neither set, the app keeps RustDesk's name and behaviour (the Azoria colours and icons apply to every build). Their settings are in [`src/azoria.rs`](../src/azoria.rs).
 

@@ -1,0 +1,131 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:get/get.dart';
+
+// Read by `technician_name()` in src/azoria.rs.
+const _kOptionTechnicianName = 'azoria-technician-name';
+
+bool get isAzoriaTechnician => bind.isCustomClient() && bind.isOutgoingOnly();
+
+final _technicianName =
+    bind.mainGetLocalOption(key: _kOptionTechnicianName).trim().obs;
+
+/// Asks for the name customers see if it is not set yet.
+/// Returns false if the technician cancels.
+Future<bool> ensureTechnicianName() async {
+  if (!isAzoriaTechnician || _technicianName.value.isNotEmpty) return true;
+  return await _editTechnicianName();
+}
+
+Future<bool> _editTechnicianName() async {
+  final controller = TextEditingController(text: _technicianName.value);
+  String? error;
+  final saved = await gFFI.dialogManager.show<bool>((setState, close, context) {
+    submit() async {
+      final name = controller.text.trim();
+      if (name.isEmpty) {
+        setState(() => error = 'Enter your name');
+        return;
+      }
+      await bind.mainSetLocalOption(key: _kOptionTechnicianName, value: name);
+      _technicianName.value = name;
+      close(true);
+    }
+
+    return CustomAlertDialog(
+      title: const Text('Your preferred name'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Customers see this name when you connect to them.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: controller,
+            autofocus: true,
+            maxLength: 40,
+            decoration: InputDecoration(labelText: 'Name', errorText: error),
+          ),
+        ],
+      ),
+      actions: [
+        dialogButton('Cancel', onPressed: () => close(false), isOutline: true),
+        dialogButton('OK', onPressed: submit),
+      ],
+      onSubmit: submit,
+      onCancel: () => close(false),
+    );
+  }, tag: _kOptionTechnicianName);
+  return saved ?? false;
+}
+
+class TechnicianNameBoard extends StatefulWidget {
+  const TechnicianNameBoard({Key? key}) : super(key: key);
+
+  @override
+  State<TechnicianNameBoard> createState() => _TechnicianNameBoardState();
+}
+
+class _TechnicianNameBoardState extends State<TechnicianNameBoard> {
+  Timer? _askTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // The dialog overlay is not attached until the first frames are drawn.
+    _askTimer = Timer(const Duration(seconds: 1), ensureTechnicianName);
+  }
+
+  @override
+  void dispose() {
+    _askTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor = Theme.of(context).textTheme.titleLarge?.color;
+    return Container(
+      margin: const EdgeInsets.only(left: 20, right: 16, top: 13, bottom: 13),
+      padding: const EdgeInsets.only(left: 7),
+      decoration: const BoxDecoration(
+          border: Border(left: BorderSide(width: 2, color: MyTheme.accent))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Your name',
+              style:
+                  TextStyle(fontSize: 14, color: textColor?.withOpacity(0.5))),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: Obx(() => Text(
+                      _technicianName.value.isEmpty
+                          ? 'Not set'
+                          : _technicianName.value,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 15),
+                    )),
+              ),
+              Tooltip(
+                message: 'Change name',
+                child: InkWell(
+                  onTap: _editTechnicianName,
+                  child: Icon(Icons.edit,
+                      size: 20, color: textColor?.withOpacity(0.5)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text('Customers see this when you connect.',
+              style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}

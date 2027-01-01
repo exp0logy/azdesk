@@ -3857,6 +3857,7 @@ impl LoginConfigHandler {
             })
             .collect::<Vec<_>>()
             .join(" ");
+        let display_name = crate::azoria::technician_name().unwrap_or(display_name);
         #[cfg(not(target_os = "android"))]
         let my_platform = hbb_common::whoami::platform().to_string();
         #[cfg(target_os = "android")]

@@ -10,6 +10,9 @@ const SERVER: &str = "";
 /// Contents of `id_ed25519.pub` from that server. Never the private `id_ed25519`.
 const SERVER_PUBLIC_KEY: &str = "";
 
+// Set in flutter/lib/common/azoria.dart.
+const TECHNICIAN_NAME: &str = "azoria-technician-name";
+
 struct Client {
     // Also the executable, install folder, service and URI scheme name, so no spaces.
     app_name: &'static str,
@@ -37,10 +40,10 @@ const SUPPORT: Client = Client {
     ],
 };
 
-/// For Azoria staff: the full client, which has to be installed.
+/// For Azoria staff: can control, can never be controlled. Has to be installed.
 const TECHNICIAN: Client = Client {
     app_name: "AzoriaTechnician",
-    hard: &[],
+    hard: &[("conn-type", "outgoing")],
     builtin: &[
         (keys::OPTION_HIDE_SERVER_SETTINGS, "Y"),
         (keys::OPTION_HIDE_HELP_CARDS, "Y"),
@@ -83,6 +86,20 @@ pub fn load_client() -> bool {
     true
 }
 
+/// The name to show the customer, or `None` outside the technician app.
+pub fn technician_name() -> Option<String> {
+    (option_env!("AZORIA_VARIANT") == Some("technician"))
+        .then(|| name_or_default(&config::LocalConfig::get_option(TECHNICIAN_NAME)))
+}
+
+// Never falls back to the Windows account name, which the customer should not see.
+fn name_or_default(name: &str) -> String {
+    match name.trim() {
+        "" => "Azoria technician".to_owned(),
+        name => name.to_owned(),
+    }
+}
+
 /// Whether a plain launch must open the installer, whatever the file is called:
 /// browsers save a second download as `...-install (1).exe`.
 #[cfg(windows)]
@@ -96,11 +113,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_support_client_is_receive_only() {
-        let receive_only = |c: &Client| c.hard.contains(&("conn-type", "incoming"));
-        assert!(receive_only(client("support").unwrap()));
-        assert!(!receive_only(client("technician").unwrap()));
+    fn each_client_connects_one_way_only() {
+        let has = |variant, direction| {
+            let client = client(variant).unwrap();
+            client.hard.contains(&("conn-type", direction))
+        };
+        assert!(has("support", "incoming"));
+        assert!(has("technician", "outgoing"));
         assert!(client("").is_none());
+    }
+
+    #[test]
+    fn customers_see_the_preferred_name_as_typed() {
+        assert_eq!(name_or_default(" Sam de Silva "), "Sam de Silva");
+        assert_eq!(name_or_default("  "), "Azoria technician");
     }
 
     #[test]

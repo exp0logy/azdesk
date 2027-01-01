@@ -229,9 +229,10 @@ jobs:
           $deadline = (Get-Date).AddSeconds(120)
           do {
             Start-Sleep -Seconds 2
-            $ready = (Test-Path $installed) -and (Get-Service AzoriaTechnician -ErrorAction SilentlyContinue).Status -eq 'Running'
+            $ready = (Test-Path $installed) -and (Test-Path Registry::HKEY_CLASSES_ROOT\.azoriatechnician)
           } until ($ready -or (Get-Date) -gt $deadline)
           if ($ready) { Save-Window $installed AzoriaTechnician AzoriaTechnician } else { $failed += 'AzoriaTechnician installation' }
+          if (Get-Service AzoriaTechnician -ErrorAction SilentlyContinue) { throw 'The connect-only app installed a background service' }
           if ($failed) { throw "Did not open or install: $($failed -join ', ')" }
 
       - name: Upload the screenshots
