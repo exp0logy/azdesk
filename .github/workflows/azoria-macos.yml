@@ -31,13 +31,15 @@ jobs:
   generate-bridge:
     uses: ./.github/workflows/bridge.yml
 
+  # GitHub cancels a job that no Apple chip machine picks up within about 15 minutes. The build-N
+  # jobs then try again; they are skipped when a build ran, whether it passed or failed.
   build:
     needs: generate-bridge
-    runs-on: macos-15
-    defaults:
+    runs-on: macos-26
+    defaults: &defaults
       run:
         shell: bash
-    steps:
+    steps: &steps
       - name: Checkout source code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -210,3 +212,38 @@ jobs:
           show() { sed 's/%/%25/g' | tr -d '\r' | awk '{ printf "%s%%0A", $0 }'; }
           echo "::error title=Errors::$(grep -nE -A 12 '(^|[^a-z_])(error|fatal|panicked)(\[|:| )' "$log" | head -n 90 | cut -c 1-400 | show)"
           echo "::error title=Last lines::$(tail -n 60 "$log" | cut -c 1-400 | show)"
+
+  build-2:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'cancelled' }}
+    runs-on: macos-15
+    defaults: *defaults
+    steps: *steps
+
+  build-3:
+    needs: build-2
+    if: ${{ !cancelled() && needs.build-2.result == 'cancelled' }}
+    runs-on: macos-26
+    defaults: *defaults
+    steps: *steps
+
+  build-4:
+    needs: build-3
+    if: ${{ !cancelled() && needs.build-3.result == 'cancelled' }}
+    runs-on: macos-15
+    defaults: *defaults
+    steps: *steps
+
+  build-5:
+    needs: build-4
+    if: ${{ !cancelled() && needs.build-4.result == 'cancelled' }}
+    runs-on: macos-26
+    defaults: *defaults
+    steps: *steps
+
+  build-6:
+    needs: build-5
+    if: ${{ !cancelled() && needs.build-5.result == 'cancelled' }}
+    runs-on: macos-15
+    defaults: *defaults
+    steps: *steps
