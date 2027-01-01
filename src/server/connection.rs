@@ -80,6 +80,7 @@ mod linux_terminal;
 mod trusted_devices;
 
 const FAILURE_IDX_ID_WHITELIST: usize = 2;
+const NO_FILE_PERMISSION: &str = "No permission of file transfer";
 // How long a rejection counts, so also how long a blocked address stays blocked. Longer
 // throttles enumeration harder; shorter limits collateral on whitelisted neighbours.
 const ID_WHITELIST_FAILURE_DECAY_MINUTES: i32 = 10;
@@ -920,6 +921,9 @@ impl Connection<'_> {
                             } else if &name == "file" {
                                 conn.file = enabled;
                                 conn.send_permission(Permission::File, enabled).await;
+                                if !enabled {
+                                    conn.stop_session_downloads().await;
+                                }
                                 #[cfg(feature = "unix-file-copy-paste")]
                                 if !enabled {
                                     conn.try_empty_file_clipboard();
@@ -2165,6 +2169,11 @@ impl Connection<'_> {
                     && (!is_both_macos || is_peer_support_paste_if_macos));
             platform_additions.insert("has_file_clipboard".into(), json!(has_file_clipboard));
         }
+        #[cfg(target_os = "windows")]
+        platform_additions.insert(
+            crate::client::file_session::PLATFORM_ADDITION.into(),
+            json!(true),
+        );
 
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
@@ -2587,6 +2596,39 @@ impl Connection<'_> {
         mux.handle(ch, || {
             Self::permission(keys::OPTION_ENABLE_TUNNEL, &self.control_permissions)
         });
+    }
+
+    /// A remote session may move files too, while the customer leaves the file permission on.
+    fn can_transfer_files(&self) -> bool {
+        self.file_transfer.is_some() || self.file && self.is_authed_remote_conn()
+    }
+
+    // `None` for requests that only continue or cancel a job.
+    fn file_request_id(fa: &FileAction) -> Option<i32> {
+        match fa.union.as_ref()? {
+            file_action::Union::ReadDir(_) | file_action::Union::ReadEmptyDirs(_) => Some(0),
+            file_action::Union::AllFiles(f) => Some(f.id),
+            file_action::Union::Send(s) => Some(s.id),
+            file_action::Union::Receive(r) => Some(r.id),
+            file_action::Union::RemoveDir(d) => Some(d.id),
+            file_action::Union::RemoveFile(f) => Some(f.id),
+            file_action::Union::Create(c) => Some(c.id),
+            file_action::Union::Rename(r) => Some(r.id),
+            _ => None,
+        }
+    }
+
+    async fn stop_session_downloads(&mut self) {
+        if !self.is_authed_remote_conn() {
+            return;
+        }
+        for id in std::mem::take(&mut self.cm_read_job_ids) {
+            self.send_fs(ipc::FS::CancelRead {
+                id,
+                conn_id: self.inner.id(),
+            });
+            self.send(fs::new_error(id, NO_FILE_PERMISSION, -1)).await;
+        }
     }
 
     #[inline]
@@ -3723,12 +3765,17 @@ impl Connection<'_> {
                     }
                 }
                 Some(message::Union::FileAction(fa)) => {
-                    let mut handle_fa = self.file_transfer.is_some();
+                    let mut handle_fa = self.can_transfer_files();
                     if !handle_fa {
                         if let Some(file_action::Union::Send(s)) = fa.union.as_ref() {
                             if JobType::from_proto(s.file_type) == JobType::Printer {
                                 handle_fa = true;
                             }
+                        }
+                    }
+                    if !handle_fa && self.is_authed_remote_conn() {
+                        if let Some(id) = Self::file_request_id(&fa) {
+                            self.send(fs::new_error(id, NO_FILE_PERMISSION, -1)).await;
                         }
                     }
                     if handle_fa {
@@ -4081,6 +4128,11 @@ impl Connection<'_> {
                     }
                 }
                 Some(message::Union::FileResponse(fr)) => match fr.union {
+                    Some(file_response::Union::Block(block)) if !self.can_transfer_files() => {
+                        self.send_fs(ipc::FS::CancelWrite { id: block.id });
+                        self.send(fs::new_error(block.id, NO_FILE_PERMISSION, block.file_num))
+                            .await;
+                    }
                     Some(file_response::Union::Block(block)) => {
                         self.send_fs(ipc::FS::WriteBlock {
                             id: block.id,
@@ -4313,7 +4365,12 @@ impl Connection<'_> {
                     }
                 }
                 Some(message::Union::VoiceCallRequest(request)) => {
-                    if request.is_connect {
+                    if request.is_connect
+                        && crate::get_builtin_option(keys::OPTION_HIDE_TOOLBAR_VOICE_CALL) == "Y"
+                    {
+                        self.send(new_voice_call_response(request.req_timestamp, false))
+                            .await;
+                    } else if request.is_connect {
                         self.voice_call_request_timestamp = Some(
                             NonZeroI64::new(request.req_timestamp)
                                 .unwrap_or(NonZeroI64::new(get_time()).unwrap()),

@@ -259,6 +259,8 @@ pub struct FlutterHandler {
     display_rgbas: Arc<RwLock<HashMap<usize, RgbaData>>>,
     peer_info: Arc<RwLock<PeerInfo>>,
     use_texture_render: Arc<AtomicBool>,
+    // The file window running over this remote session.
+    file_window: Arc<RwLock<Option<FlutterHandler>>>,
 }
 
 impl Default for FlutterHandler {
@@ -272,6 +274,7 @@ impl Default for FlutterHandler {
             use_texture_render: Arc::new(
                 AtomicBool::new(crate::ui_interface::use_texture_render()),
             ),
+            file_window: Default::default(),
         }
     }
 }
@@ -625,6 +628,11 @@ impl FlutterHandler {
         }
     }
 
+    fn push_file_event(&self, name: &str, event: &[(&str, &str)]) {
+        let window = self.file_window.read().unwrap().clone();
+        window.as_ref().unwrap_or(self).push_event(name, event, &[]);
+    }
+
     pub(crate) fn close_event_stream(&self, session_id: SessionID) {
         // to-do: Make sure the following logic is correct.
         // No need to remove the display handler, because it will be removed when the connection is closed.
@@ -764,22 +772,20 @@ impl InvokeUiSession for FlutterHandler {
     }
 
     fn job_error(&self, id: i32, err: String, file_num: i32) {
-        self.push_event(
+        self.push_file_event(
             "job_error",
             &[
                 ("id", &id.to_string()),
                 ("err", &err),
                 ("file_num", &file_num.to_string()),
             ],
-            &[],
         );
     }
 
     fn job_done(&self, id: i32, file_num: i32) {
-        self.push_event(
+        self.push_file_event(
             "job_done",
             &[("id", &id.to_string()), ("file_num", &file_num.to_string())],
-            &[],
         );
     }
 
@@ -800,25 +806,23 @@ impl InvokeUiSession for FlutterHandler {
     ) {
         // TODO opt
         if only_count {
-            self.push_event(
+            self.push_file_event(
                 "update_folder_files",
                 &[("info", &make_fd_flutter(id, entries, only_count))],
-                &[],
             );
         } else {
-            self.push_event(
+            self.push_file_event(
                 "file_dir",
                 &[
                     ("is_local", "false"),
                     ("value", &crate::common::make_fd_to_json(id, path, entries)),
                 ],
-                &[],
             );
         }
     }
 
     fn update_empty_dirs(&self, res: ReadEmptyDirsResponse) {
-        self.push_event(
+        self.push_file_event(
             "empty_dirs",
             &[
                 ("is_local", "false"),
@@ -827,7 +831,6 @@ impl InvokeUiSession for FlutterHandler {
                     &crate::common::make_empty_dirs_response_to_json(&res),
                 ),
             ],
-            &[],
         );
     }
 
@@ -845,7 +848,7 @@ impl InvokeUiSession for FlutterHandler {
         is_upload: bool,
         is_identical: bool,
     ) {
-        self.push_event(
+        self.push_file_event(
             "override_file_confirm",
             &[
                 ("id", &id.to_string()),
@@ -854,12 +857,11 @@ impl InvokeUiSession for FlutterHandler {
                 ("is_upload", &is_upload.to_string()),
                 ("is_identical", &is_identical.to_string()),
             ],
-            &[],
         );
     }
 
     fn job_progress(&self, id: i32, file_num: i32, speed: f64, finished_size: f64) {
-        self.push_event(
+        self.push_file_event(
             "job_progress",
             &[
                 ("id", &id.to_string()),
@@ -867,7 +869,6 @@ impl InvokeUiSession for FlutterHandler {
                 ("speed", &speed.to_string()),
                 ("finished_size", &finished_size.to_string()),
             ],
-            &[],
         );
     }
 
@@ -987,6 +988,15 @@ impl InvokeUiSession for FlutterHandler {
         self.session_handlers.read().unwrap().len() > 1
     }
 
+    fn remote_session(&self, peer_id: &str) -> Option<Session<Self>> {
+        sessions::get_session_by_peer_id(peer_id.to_owned(), ConnType::DEFAULT_CONN)
+            .map(|s| (*s).clone())
+    }
+
+    fn set_file_window(&self, window: Option<Self>) {
+        *self.file_window.write().unwrap() = window;
+    }
+
     fn set_current_display(&self, disp_idx: i32) {
         if self.is_multi_ui_session() {
             return;
@@ -1013,6 +1023,13 @@ impl InvokeUiSession for FlutterHandler {
                 &[],
             );
             return;
+        }
+        // The file window over this session ends with it, so it shows why too.
+        if title == "Connection Error" || title == "Restarting remote device" {
+            let window = self.file_window.read().unwrap().clone();
+            if let Some(window) = window {
+                window.msgbox(msgtype, title, text, link, retry);
+            }
         }
         let has_retry = if retry { "true" } else { "" };
         self.push_event(

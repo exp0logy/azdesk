@@ -285,7 +285,14 @@ class ConnectionManagerState extends State<ConnectionManager>
     if (clientType == ClientType.file) {
       return _FileTransferLogPage();
     } else {
-      return ChatPage(type: ChatPageType.desktopCM);
+      // Files moved over a remote session are listed above its chat.
+      return Obx(() => Column(children: [
+            if (gFFI.cmFileModel.currentJobTable.isNotEmpty)
+              Expanded(child: _FileTransferLogPage()),
+            Expanded(
+                key: const ValueKey("chat"),
+                child: ChatPage(type: ChatPageType.desktopCM)),
+          ]));
     }
   }
 

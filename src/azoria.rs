@@ -39,6 +39,7 @@ const SUPPORT: Client = Client {
     builtin: &[
         (keys::OPTION_HIDE_SERVER_SETTINGS, "Y"),
         (keys::OPTION_DISABLE_CHANGE_PERMANENT_PASSWORD, "Y"),
+        (keys::OPTION_HIDE_TOOLBAR_VOICE_CALL, "Y"),
     ],
     options: &[
         (keys::OPTION_VERIFICATION_METHOD, "use-temporary-password"),
@@ -54,6 +55,7 @@ const TECHNICIAN: Client = Client {
     builtin: &[
         (keys::OPTION_HIDE_SERVER_SETTINGS, "Y"),
         (keys::OPTION_HIDE_HELP_CARDS, "Y"),
+        (keys::OPTION_HIDE_TOOLBAR_VOICE_CALL, "Y"),
     ],
     options: &[],
 };

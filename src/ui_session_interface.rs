@@ -141,6 +141,10 @@ impl ConnectionRoundState {
     pub fn is_connected(&self) -> bool {
         matches!(self.state, ConnectionState::Connected)
     }
+
+    pub fn is_disconnected(&self) -> bool {
+        matches!(self.state, ConnectionState::Disconnected)
+    }
 }
 
 impl Default for ConnectionRoundState {
@@ -1767,6 +1771,12 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn printer_request(&self, id: i32, path: String);
     fn handle_screenshot_resp(&self, sid: String, msg: String);
     fn handle_terminal_response(&self, response: TerminalResponse);
+    /// The open remote session to `peer_id`, if this UI can have one next to a file window.
+    fn remote_session(&self, _peer_id: &str) -> Option<Session<Self>> {
+        None
+    }
+    /// Sends the file events of this remote session to `window` instead.
+    fn set_file_window(&self, _window: Option<Self>) {}
 }
 
 impl<T: InvokeUiSession> Deref for Session<T> {
@@ -2072,6 +2082,12 @@ pub async fn io_loop<T: InvokeUiSession>(handler: Session<T>, round: u32) {
         }
         // Lets KCP tunnels tell their peers they are closing before this runtime is dropped.
         crate::port_forward::wait_for_tunnel_close_reasons().await;
+        return;
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if handler.is_file_transfer()
+        && crate::client::file_session::run(&handler, &mut receiver, round).await
+    {
         return;
     }
     let mut remote = Remote::new(handler, receiver, sender);
