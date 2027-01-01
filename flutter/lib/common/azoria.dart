@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
+import 'package:window_manager/window_manager.dart';
 
 // Read by `technician_name()` in src/azoria.rs.
 const _kOptionTechnicianName = 'azoria-technician-name';
@@ -15,6 +16,34 @@ String get appDisplayName {
 }
 
 bool get isAzoriaTechnician => bind.isCustomClient() && bind.isOutgoingOnly();
+bool get isAzoriaSupport => bind.isCustomClient() && bind.isIncomingOnly();
+
+const kAzoriaWebsite = 'https://www.azoria.com.au';
+const kAzoriaPrivacyPolicy = 'https://www.azoria.com.au/privacy-policy';
+const kAgplLicence = 'https://www.gnu.org/licenses/agpl-3.0.html';
+
+/// Asks the customer before an action that would end the session.
+/// Returns whether to go ahead.
+Future<bool> confirmEndSupportSession({required bool connected}) async {
+  if (!isAzoriaSupport || !connected) return true;
+  // The window may be closed from the taskbar while it is minimised.
+  if (await windowManager.isMinimized()) await windowManager.restore();
+  await windowManager.show();
+  final end = await gFFI.dialogManager.show<bool>((setState, close, context) {
+    return CustomAlertDialog(
+      title: const Text('End the support session?'),
+      content: const Text('Your Azoria technician will be disconnected.'),
+      actions: [
+        dialogButton('Keep going',
+            onPressed: () => close(false), isOutline: true),
+        dialogButton('End session', onPressed: () => close(true)),
+      ],
+      onSubmit: () => close(true),
+      onCancel: () => close(false),
+    );
+  }, tag: 'azoria-end-session');
+  return end ?? false;
+}
 
 final _technicianName =
     bind.mainGetLocalOption(key: _kOptionTechnicianName).trim().obs;

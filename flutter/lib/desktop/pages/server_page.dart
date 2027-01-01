@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common/azoria.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
@@ -344,6 +345,14 @@ class ConnectionManagerState extends State<ConnectionManager>
   Future<bool> handleWindowCloseButton() async {
     var tabController = gFFI.serverModel.tabController;
     final connLength = tabController.length;
+    if (isAzoriaSupport) {
+      final connected =
+          gFFI.serverModel.clients.any((c) => c.authorized && !c.disconnected);
+      if (!await confirmEndSupportSession(connected: connected)) return false;
+      _cmClosedByOperator = true;
+      windowManager.close();
+      return true;
+    }
     if (connLength <= 1) {
       _cmClosedByOperator = true;
       windowManager.close();
@@ -798,21 +807,22 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
                         translate('Enable file copy and paste'),
                         canModify: canModifyPermission,
                       ),
-                      buildPermissionIcon(
-                        client.restart,
-                        Icons.restart_alt_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "restart",
-                              enabled: enabled);
-                          setState(() {
-                            client.restart = enabled;
-                          });
-                        },
-                        translate('Enable remote restart'),
-                        canModify: canModifyPermission,
-                      ),
+                      if (!isAzoriaSupport)
+                        buildPermissionIcon(
+                          client.restart,
+                          Icons.restart_alt_rounded,
+                          (enabled) {
+                            bind.cmSwitchPermission(
+                                connId: client.id,
+                                name: "restart",
+                                enabled: enabled);
+                            setState(() {
+                              client.restart = enabled;
+                            });
+                          },
+                          translate('Enable remote restart'),
+                          canModify: canModifyPermission,
+                        ),
                       buildPermissionIcon(
                         client.recording,
                         Icons.videocam_rounded,

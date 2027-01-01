@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common/azoria.dart';
 import 'package:flutter_hbb/common/widgets/connection_page_title.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
@@ -630,8 +631,10 @@ class _ConnectionPageState extends State<ConnectionPage>
                                             dismissOnClicked: true,
                                           ))
                                       .followedBy([
-                                        MenuEntryDivider<String>(),
-                                        _requestApprovalMenu(context),
+                                        if (!isAzoriaTechnician) ...[
+                                          MenuEntryDivider<String>(),
+                                          _requestApprovalMenu(context),
+                                        ],
                                       ])
                                       .map((e) => e.build(
                                           context,

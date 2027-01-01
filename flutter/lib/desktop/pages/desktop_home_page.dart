@@ -358,7 +358,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                                   Icons.refresh,
                                   color: refreshHover.value
                                       ? textColor
-                                      : Color(0xFFDDDDDD),
+                                      : isAzoriaSupport
+                                          ? textColor?.withOpacity(0.6)
+                                          : Color(0xFFDDDDDD),
                                   size: 22,
                                 ))),
                           ),
@@ -423,7 +425,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           ),
           if (!isOutgoingOnly)
             Text(
-              translate("desk_tip"),
+              isAzoriaSupport
+                  ? 'Read this ID and password to your Azoria technician.'
+                  : translate("desk_tip"),
               textAlign: isIncomingOnly ? TextAlign.center : null,
               overflow: TextOverflow.clip,
               style: Theme.of(context).textTheme.bodySmall,
@@ -590,7 +594,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       return Align(
         alignment: Alignment.center,
         child: OutlinedButton(
-          onPressed: () {
+          onPressed: () async {
+            if (!await confirmEndSupportSession(
+                connected: stateGlobal.videoConnCount > 0)) return;
             SystemNavigator.pop(); // Close the application
             // https://github.com/flutter/flutter/issues/66631
             if (isWindows) {

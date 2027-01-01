@@ -43,6 +43,14 @@ const SUPPORT: Client = Client {
     ],
     options: &[
         (keys::OPTION_VERIFICATION_METHOD, "use-temporary-password"),
+        // Otherwise clicking Accept lets in anyone who has the ID.
+        (keys::OPTION_APPROVE_MODE, "password"),
+        // A saved "full" would override the permissions below.
+        (keys::OPTION_ACCESS_MODE, "custom"),
+        (keys::OPTION_ENABLE_CAMERA, "N"),
+        (keys::OPTION_ENABLE_TUNNEL, "N"),
+        // Nothing reopens the portable app after a restart.
+        (keys::OPTION_ENABLE_REMOTE_RESTART, "N"),
         (keys::OPTION_ENABLE_LAN_DISCOVERY, "N"),
     ],
 };
@@ -51,10 +59,19 @@ const SUPPORT: Client = Client {
 const TECHNICIAN: Client = Client {
     app_name: "AzoriaTechnician",
     display_name: "Azoria Technician",
-    hard: &[("conn-type", "outgoing")],
+    hard: &[
+        ("conn-type", "outgoing"),
+        ("disable-account", "Y"),
+        ("disable-ab", "Y"),
+    ],
     builtin: &[
         (keys::OPTION_HIDE_SERVER_SETTINGS, "Y"),
         (keys::OPTION_HIDE_HELP_CARDS, "Y"),
+        // The customer could not connect back.
+        (keys::OPTION_HIDE_TOOLBAR_SWITCH_SIDES, "Y"),
+        // The support app refuses these.
+        (keys::OPTION_HIDE_VIEW_CAMERA_MENU, "Y"),
+        (keys::OPTION_HIDE_TCP_TUNNELING_MENU, "Y"),
         (keys::OPTION_HIDE_TOOLBAR_VOICE_CALL, "Y"),
     ],
     options: &[],
@@ -102,6 +119,13 @@ pub fn display_name() -> String {
         .map_or_else(crate::get_app_name, |c| c.display_name.to_owned())
 }
 
+/// Whether this is an Azoria client. RustDesk reads a server from the name of the executable,
+/// so a renamed copy could send customers to the server of someone else.
+#[cfg(windows)]
+pub fn ignores_server_in_file_name() -> bool {
+    option_env!("AZORIA_VARIANT").and_then(client).is_some()
+}
+
 /// The name to show the customer, or `None` outside the technician app.
 pub fn technician_name() -> Option<String> {
     (option_env!("AZORIA_VARIANT") == Some("technician"))
@@ -143,6 +167,19 @@ mod tests {
         assert!(has("support", "incoming"));
         assert!(has("technician", "outgoing"));
         assert!(client("").is_none());
+    }
+
+    #[test]
+    fn customers_are_only_reachable_with_the_password() {
+        for option in [
+            (keys::OPTION_APPROVE_MODE, "password"),
+            (keys::OPTION_ACCESS_MODE, "custom"),
+            (keys::OPTION_ENABLE_CAMERA, "N"),
+            (keys::OPTION_ENABLE_TUNNEL, "N"),
+            (keys::OPTION_ENABLE_REMOTE_RESTART, "N"),
+        ] {
+            assert!(SUPPORT.options.contains(&option), "{option:?}");
+        }
     }
 
     #[test]
