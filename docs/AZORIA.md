@@ -1,0 +1,26 @@
+# Azoria remote support apps
+
+| App | For | What it does |
+| --- | --- | --- |
+| `AzoriaSupport.exe` | Customers | Shows an ID and a one-time password. Can only receive a connection, runs without installing. |
+| `AzoriaTechnician.exe` | Azoria staff | The full client: enter a customer's ID and password to connect. |
+
+Both come from the same source. `AZORIA_VARIANT=support` or `technician` selects one at build time; with neither set, the app keeps RustDesk's name and behaviour (the Azoria colours and icons apply to every build). Their settings are in [`src/azoria.rs`](../src/azoria.rs).
+
+## Set the server
+
+Until this is done, both apps use RustDesk's public server, so don't hand them to customers.
+
+1. Run a [RustDesk server](https://rustdesk.com/docs/en/self-host/) (`hbbs` and `hbbr`) on a host with a public DNS name.
+2. In `src/azoria.rs`, set `SERVER` to that host name and `SERVER_PUBLIC_KEY` to the contents of `id_ed25519.pub`. The file `id_ed25519` is the private key: keep it on the server and never commit it.
+3. Rebuild. The server is compiled in, so copies already handed out keep the old one.
+
+## Build
+
+Push to a branch under `azoria/`. The **Azoria Windows apps** workflow builds both, opens each one, and attaches the apps and screenshots to the run.
+
+The apps are not code-signed, so Windows SmartScreen warns when a customer opens one. Signing them needs a code-signing certificate.
+
+## Licence
+
+RustDesk is licensed under the AGPL-3.0. Anyone given these apps must be able to get the source they were built from, so keep this fork public and up to date with what you ship.
