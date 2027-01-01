@@ -109,7 +109,9 @@ jobs:
       - name: Install vcpkg dependencies
         env:
           VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
-        run: $VCPKG_ROOT/vcpkg install --x-install-root="$VCPKG_ROOT/installed"
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/step.log") 2>&1
+          $VCPKG_ROOT/vcpkg install --x-install-root="$VCPKG_ROOT/installed"
 
       - name: Save vcpkg binary cache
         uses: ./.github/actions/vcpkg-cache-save
@@ -119,6 +121,7 @@ jobs:
       - name: Build both apps
         run: |
           set -euo pipefail
+          exec > >(tee -a "$RUNNER_TEMP/step.log") 2>&1
           min=$MACOSX_DEPLOYMENT_TARGET
           sed -i "s/MACOSX_DEPLOYMENT_TARGET=[0-9.]*/MACOSX_DEPLOYMENT_TARGET=$min/" build.py
           sed -i "s/platform :osx, '.*'/platform :osx, '$min'/" flutter/macos/Podfile
@@ -151,6 +154,7 @@ jobs:
       - name: Sign for testing and pack each app
         run: |
           set -euo pipefail
+          exec > >(tee -a "$RUNNER_TEMP/step.log") 2>&1
           mkdir out
           for name in "Azoria Support" "Azoria Technician"; do
             app=dist/${name// /}.app
@@ -173,6 +177,7 @@ jobs:
 
       - name: Open both apps and take screenshots
         run: |
+          exec > >(tee -a "$RUNNER_TEMP/step.log") 2>&1
           mkdir shots
           failed=()
           for app in AzoriaSupport AzoriaTechnician; do
@@ -195,3 +200,13 @@ jobs:
           name: azoria-mac-screenshots
           path: shots
           if-no-files-found: ignore
+
+      # Anyone can read annotations; the full log needs a GitHub sign-in.
+      - name: Show why it failed
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/step.log"
+          [ -f "$log" ] || exit 0
+          show() { sed 's/%/%25/g' | tr -d '\r' | awk '{ printf "%s%%0A", $0 }'; }
+          echo "::error title=Errors::$(grep -nE -A 12 '(^|[^a-z_])(error|fatal|panicked)(\[|:| )' "$log" | head -n 90 | cut -c 1-400 | show)"
+          echo "::error title=Last lines::$(tail -n 60 "$log" | cut -c 1-400 | show)"
