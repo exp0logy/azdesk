@@ -1,0 +1,197 @@
+name: Azoria Mac apps
+
+# Builds the Azoria Support and Azoria Technician apps for Apple chips. The toolchain steps and
+# pins follow the aarch64 macOS job of flutter-build.yml; keep them in step when merging upstream.
+# It has its own branches so that a Mac build does not start a Windows one too.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "azoria-mac/**"
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_VERSION: "1.81"
+  FLUTTER_VERSION: "3.44.9"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  MACOSX_DEPLOYMENT_TARGET: "12.3"
+  BUILD_ARGS: "--flutter --hwcodec --unix-file-copy-paste --screencapturekit"
+
+jobs:
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+
+  build:
+    needs: generate-bridge
+    runs-on: macos-26
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Warn when no Azoria server is set
+        run: |
+          if grep -q '^const SERVER: &str = "";' src/azoria.rs; then
+            echo "::warning file=src/azoria.rs::SERVER is empty: these builds use RustDesk's public server. Do not give them to customers."
+          fi
+
+      - name: Install build runtime
+        run: |
+          brew install gnu-sed
+          command -v pkg-config || brew install pkg-config
+          # The scripts below need GNU sed.
+          echo "$(brew --prefix gnu-sed)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Install NASM
+        run: |
+          curl -fsSLO https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip
+          echo "0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75  nasm-2.16.03-macosx.zip" | shasum -a 256 -c -
+          unzip nasm-2.16.03-macosx.zip
+          sudo mkdir -p /usr/local/bin
+          sudo cp nasm-2.16.03/nasm /usr/local/bin/nasm
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - name: Patch flutter and the sources for it
+        run: |
+          flutter config --no-enable-swift-package-manager
+          # https://github.com/flutter/flutter/issues/133533
+          sed -i 's/_setFramesEnabledState(false);/\/\/_setFramesEnabledState(false);/g' "$(dirname "$(which flutter)")/../packages/flutter/lib/src/scheduler/binding.dart"
+          bash .github/patches/apply_flutter_3.44_source_patches.sh
+
+      - name: Get Flutter packages (lockfile enforced)
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-darwin
+          components: "rustfmt"
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact-flutter-3.44
+          path: ./
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: azoria-aarch64-apple-darwin
+
+      - name: Install vcpkg dependencies
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
+        run: $VCPKG_ROOT/vcpkg install --x-install-root="$VCPKG_ROOT/installed"
+
+      - name: Save vcpkg binary cache
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: azoria-aarch64-apple-darwin
+
+      - name: Build both apps
+        run: |
+          set -euo pipefail
+          min=$MACOSX_DEPLOYMENT_TARGET
+          sed -i "s/MACOSX_DEPLOYMENT_TARGET=[0-9.]*/MACOSX_DEPLOYMENT_TARGET=$min/" build.py
+          sed -i "s/platform :osx, '.*'/platform :osx, '$min'/" flutter/macos/Podfile
+          sed -i "s/osx_minimum_system_version = \"[0-9.]*\"/osx_minimum_system_version = \"$min\"/" Cargo.toml
+          sed -i "s/MACOSX_DEPLOYMENT_TARGET = [0-9.]*;/MACOSX_DEPLOYMENT_TARGET = $min;/" flutter/macos/Runner.xcodeproj/project.pbxproj
+          mkdir dist
+          for name in "Azoria Support" "Azoria Technician"; do
+            # The app finds its own files by the name without the space.
+            app=${name// /}
+            variant=$(echo "${name#Azoria }" | tr '[:upper:]' '[:lower:]')
+            bundle_id=au.com.azoria.$variant
+            plist=flutter/macos/Runner/Info.plist
+            sed -i "s/^PRODUCT_NAME = .*/PRODUCT_NAME = $app/" flutter/macos/Runner/Configs/AppInfo.xcconfig
+            sed -i "s/PRODUCT_BUNDLE_IDENTIFIER = .*;/PRODUCT_BUNDLE_IDENTIFIER = $bundle_id;/" flutter/macos/Runner.xcodeproj/project.pbxproj
+            sed -i "s#Products/Release/[A-Za-z]*\.app/Contents/MacOS/#Products/Release/$app.app/Contents/MacOS/#" build.py
+            /usr/libexec/PlistBuddy -c "Set :CFBundleName $name" \
+              -c "Set :CFBundleURLTypes:0:CFBundleURLName $bundle_id" \
+              -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 azoria$variant" "$plist"
+            AZORIA_VARIANT=$variant python3 ./build.py $BUILD_ARGS
+            ditto "flutter/build/macos/Build/Products/Release/$app.app" "dist/$app.app"
+          done
+          if cmp -s dist/AzoriaSupport.app/Contents/Frameworks/liblibrustdesk.dylib dist/AzoriaTechnician.app/Contents/Frameworks/liblibrustdesk.dylib; then
+            echo "::error::Both apps were built with the same settings"
+            exit 1
+          fi
+
+      # Apple chips refuse to run code with no signature at all. These signatures name nobody, so
+      # macOS still warns about the apps. They leave out the hardened runtime, which would stop an
+      # app signed this way from loading its own libraries.
+      - name: Sign for testing and pack each app
+        run: |
+          set -euo pipefail
+          mkdir out
+          for name in "Azoria Support" "Azoria Technician"; do
+            app=dist/${name// /}.app
+            codesign --force --deep --sign - "$app"
+            codesign --force --sign - --entitlements flutter/macos/Runner/Release.entitlements "$app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            lipo -archs "$app/Contents/MacOS/${name// /}" | grep -w arm64
+            mkdir "dist/$name"
+            ditto "$app" "dist/$name/${name// /}.app"
+            ln -s /Applications "dist/$name/Applications"
+            hdiutil create -volname "$name" -srcfolder "dist/$name" -format UDZO "out/$name.dmg"
+          done
+
+      - name: Upload the apps
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: azoria-mac-apps
+          path: out
+          if-no-files-found: error
+
+      - name: Open both apps and take screenshots
+        run: |
+          mkdir shots
+          failed=()
+          for app in AzoriaSupport AzoriaTechnician; do
+            ditto "dist/$app.app" "/Applications/$app.app"
+            open "/Applications/$app.app" || true
+            sleep 30
+            pgrep -x "$app" || failed+=("$app")
+            screencapture -x "shots/$app.png" || echo "::warning::No screenshot of $app"
+            pkill -x "$app" || true
+          done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "::error::Did not stay open: ${failed[*]}"
+            exit 1
+          fi
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: azoria-mac-screenshots
+          path: shots
+          if-no-files-found: ignore
