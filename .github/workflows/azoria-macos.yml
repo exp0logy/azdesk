@@ -23,6 +23,8 @@ concurrency:
 env:
   RUST_VERSION: "1.81"
   FLUTTER_VERSION: "3.44.9"
+  VCPKG_DEFAULT_TRIPLET: "arm64-osx"
+  CARGO_BUILD_TARGET: "aarch64-apple-darwin"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   MACOSX_DEPLOYMENT_TARGET: "12.3"
   BUILD_ARGS: "--flutter --hwcodec --unix-file-copy-paste --screencapturekit"
@@ -31,22 +33,15 @@ jobs:
   generate-bridge:
     uses: ./.github/workflows/bridge.yml
 
-  # GitHub cancels a job that no Apple chip machine picks up within about 15 minutes. The build-N
-  # jobs then try again; they are skipped when a build ran, whether it passed or failed. They need
-  # always(), because GitHub skips them after that kind of cancel otherwise.
+  # Builds for Apple chips on an Intel Mac: GitHub kept cancelling this job for want of a free
+  # Apple chip machine.
   build:
     needs: generate-bridge
-    runs-on: macos-26
-    outputs: &outputs
-      started: ${{ steps.started.outputs.started }}
-    defaults: &defaults
+    runs-on: macos-26-intel
+    defaults:
       run:
         shell: bash
-    steps: &steps
-      - name: Note that a machine was free
-        id: started
-        run: echo "started=true" >> "$GITHUB_OUTPUT"
-
+    steps:
       - name: Checkout source code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -86,6 +81,15 @@ jobs:
           # https://github.com/flutter/flutter/issues/133533
           sed -i 's/_setFramesEnabledState(false);/\/\/_setFramesEnabledState(false);/g' "$(dirname "$(which flutter)")/../packages/flutter/lib/src/scheduler/binding.dart"
           bash .github/patches/apply_flutter_3.44_source_patches.sh
+
+      - name: Point the build at Apple chips
+        run: |
+          set -euo pipefail
+          # vcpkg.json asks for ffmpeg for the building machine, which is the wrong chip here.
+          jq '(.dependencies[] | select(.name == "ffmpeg") | .host) = false' vcpkg.json > vcpkg.tmp
+          mv vcpkg.tmp vcpkg.json
+          sed -i "s/mac_arch = .*/mac_arch = 'arm64'/; s/FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES/FLUTTER_XCODE_ONLY_ACTIVE_ARCH=NO/; s#target/release#target/$CARGO_BUILD_TARGET/release#g" build.py
+          sed -i "s#target/release#target/$CARGO_BUILD_TARGET/release#g" flutter/macos/Runner.xcodeproj/project.pbxproj
 
       - name: Get Flutter packages (lockfile enforced)
         working-directory: flutter
@@ -170,7 +174,9 @@ jobs:
             codesign --force --deep --sign - "$app"
             codesign --force --sign - --entitlements flutter/macos/Runner/Release.entitlements "$app"
             codesign --verify --deep --strict --verbose=2 "$app"
-            lipo -archs "$app/Contents/MacOS/${name// /}" | grep -w arm64
+            for file in "$app/Contents/MacOS/${name// /}" "$app/Contents/MacOS/service" "$app/Contents/Frameworks/liblibrustdesk.dylib" "$app/Contents/Frameworks/App.framework/App"; do
+              lipo -archs "$file" | grep -w arm64
+            done
             mkdir "dist/$name"
             ditto "$app" "dist/$name/${name// /}.app"
             ln -s /Applications "dist/$name/Applications"
@@ -184,13 +190,38 @@ jobs:
           path: out
           if-no-files-found: error
 
+      # Anyone can read annotations; the full log needs a GitHub sign-in.
+      - name: Show why it failed
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/step.log"
+          [ -f "$log" ] || exit 0
+          show() { sed 's/%/%25/g' | tr -d '\r' | awk '{ printf "%s%%0A", $0 }'; }
+          echo "::error title=Errors::$(grep -nE -A 12 '(^|[^a-z_])(error|fatal|panicked)(\[|:| )' "$log" | head -n 90 | cut -c 1-400 | show)"
+          echo "::error title=Last lines::$(tail -n 60 "$log" | cut -c 1-400 | show)"
+
+  # Separate, so that the apps are still there to download when no Apple chip machine is free.
+  open-apps:
+    needs: build
+    runs-on: macos-15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Fetch the apps
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: azoria-mac-apps
+          path: out
+
       - name: Open both apps and take screenshots
         run: |
           exec > >(tee -a "$RUNNER_TEMP/step.log") 2>&1
           mkdir shots
           failed=()
           for app in AzoriaSupport AzoriaTechnician; do
-            ditto "dist/$app.app" "/Applications/$app.app"
+            hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/$app" "out/${app/Azoria/Azoria }.dmg"
+            ditto "$RUNNER_TEMP/$app/$app.app" "/Applications/$app.app"
             open "/Applications/$app.app" || true
             sleep 30
             pgrep -x "$app" || failed+=("$app")
@@ -210,7 +241,6 @@ jobs:
           path: shots
           if-no-files-found: ignore
 
-      # Anyone can read annotations; the full log needs a GitHub sign-in.
       - name: Show why it failed
         if: failure()
         run: |
@@ -219,43 +249,3 @@ jobs:
           show() { sed 's/%/%25/g' | tr -d '\r' | awk '{ printf "%s%%0A", $0 }'; }
           echo "::error title=Errors::$(grep -nE -A 12 '(^|[^a-z_])(error|fatal|panicked)(\[|:| )' "$log" | head -n 90 | cut -c 1-400 | show)"
           echo "::error title=Last lines::$(tail -n 60 "$log" | cut -c 1-400 | show)"
-
-  build-2:
-    needs: build
-    if: ${{ always() && contains(fromJSON('["cancelled","failure"]'), needs.build.result) && needs.build.outputs.started != 'true' }}
-    outputs: *outputs
-    runs-on: macos-15
-    defaults: *defaults
-    steps: *steps
-
-  build-3:
-    needs: build-2
-    if: ${{ always() && contains(fromJSON('["cancelled","failure"]'), needs.build-2.result) && needs.build-2.outputs.started != 'true' }}
-    outputs: *outputs
-    runs-on: macos-26
-    defaults: *defaults
-    steps: *steps
-
-  build-4:
-    needs: build-3
-    if: ${{ always() && contains(fromJSON('["cancelled","failure"]'), needs.build-3.result) && needs.build-3.outputs.started != 'true' }}
-    outputs: *outputs
-    runs-on: macos-15
-    defaults: *defaults
-    steps: *steps
-
-  build-5:
-    needs: build-4
-    if: ${{ always() && contains(fromJSON('["cancelled","failure"]'), needs.build-4.result) && needs.build-4.outputs.started != 'true' }}
-    outputs: *outputs
-    runs-on: macos-26
-    defaults: *defaults
-    steps: *steps
-
-  build-6:
-    needs: build-5
-    if: ${{ always() && contains(fromJSON('["cancelled","failure"]'), needs.build-5.result) && needs.build-5.outputs.started != 'true' }}
-    outputs: *outputs
-    runs-on: macos-15
-    defaults: *defaults
-    steps: *steps
