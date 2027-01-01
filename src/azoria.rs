@@ -108,6 +108,12 @@ pub fn needs_install() -> bool {
         && !crate::platform::is_cur_exe_the_installed()
 }
 
+/// Whether to ask for administrator rights at startup. The app still opens without them.
+#[cfg(windows)]
+pub fn asks_for_admin() -> bool {
+    option_env!("AZORIA_VARIANT") == Some("support")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
