@@ -34,9 +34,8 @@ Future<bool> confirmEndSupportSession({required bool connected}) async {
       title: const Text('End the support session?'),
       content: const Text('Your Azoria technician will be disconnected.'),
       actions: [
-        dialogButton('Keep going',
-            onPressed: () => close(false), isOutline: true),
-        dialogButton('End session', onPressed: () => close(true)),
+        dialogButton('Cancel', onPressed: () => close(false), isOutline: true),
+        dialogButton('End', onPressed: () => close(true)),
       ],
       onSubmit: () => close(true),
       onCancel: () => close(false),
