@@ -191,6 +191,8 @@ jobs:
             python3 ./generate.py -f ../../dist/$app/ -o . -e ../../dist/$app/$app.exe
             mv ../../target/release/rustdesk-portable-packer.exe ../../out/$app.exe
           done
+          # A name ending in install.exe makes the packer open the installer.
+          mv ../../out/AzoriaTechnician.exe ../../out/AzoriaTechnician-install.exe
 
       - name: Upload the apps
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -199,28 +201,38 @@ jobs:
           path: out
           if-no-files-found: error
 
-      - name: Launch each app and take a screenshot
+      - name: Install the technician app, open both apps and take screenshots
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           mkdir shots | Out-Null
           $failed = @()
-          foreach ($app in 'AzoriaSupport', 'AzoriaTechnician') {
-            Start-Process "./out/$app.exe"
+          function Save-Window($exe, $app, $shot) {
+            Start-Process $exe
             $deadline = (Get-Date).AddSeconds(90)
             do {
               Start-Sleep -Seconds 2
-              $window = Get-Process $app -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq $app
+              $window = Get-Process $app -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like "$app*"
             } until ($window -or (Get-Date) -gt $deadline)
-            if (-not $window) { $failed += $app }
+            if (-not $window) { $script:failed += $shot }
             # Let the first frame and the ID arrive.
             Start-Sleep -Seconds 8
             $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bitmap = New-Object Drawing.Bitmap $area.Width, $area.Height
             [Drawing.Graphics]::FromImage($bitmap).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
-            $bitmap.Save("$PWD/shots/$app.png")
-            Get-Process $app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            $bitmap.Save("$PWD/shots/$shot.png")
+            Get-Process "$app*" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           }
-          if ($failed) { throw "No window appeared for: $($failed -join ', ')" }
+          Save-Window ./out/AzoriaSupport.exe AzoriaSupport AzoriaSupport
+          Save-Window ./out/AzoriaTechnician-install.exe AzoriaTechnician AzoriaTechnician-installer
+          Start-Process ./out/AzoriaTechnician-install.exe -ArgumentList '--silent-install'
+          $installed = "$env:ProgramFiles\AzoriaTechnician\AzoriaTechnician.exe"
+          $deadline = (Get-Date).AddSeconds(120)
+          do {
+            Start-Sleep -Seconds 2
+            $ready = (Test-Path $installed) -and (Get-Service AzoriaTechnician -ErrorAction SilentlyContinue).Status -eq 'Running'
+          } until ($ready -or (Get-Date) -gt $deadline)
+          if ($ready) { Save-Window $installed AzoriaTechnician AzoriaTechnician } else { $failed += 'AzoriaTechnician installation' }
+          if ($failed) { throw "Did not open or install: $($failed -join ', ')" }
 
       - name: Upload the screenshots
         if: always()

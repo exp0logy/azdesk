@@ -37,11 +37,14 @@ const SUPPORT: Client = Client {
     ],
 };
 
-/// For Azoria staff: the full client.
+/// For Azoria staff: the full client, which has to be installed.
 const TECHNICIAN: Client = Client {
     app_name: "AzoriaTechnician",
     hard: &[],
-    builtin: &[(keys::OPTION_HIDE_SERVER_SETTINGS, "Y")],
+    builtin: &[
+        (keys::OPTION_HIDE_SERVER_SETTINGS, "Y"),
+        (keys::OPTION_HIDE_HELP_CARDS, "Y"),
+    ],
     options: &[],
 };
 
@@ -78,6 +81,14 @@ pub fn load_client() -> bool {
         options.insert(keys::OPTION_KEY.to_owned(), SERVER_PUBLIC_KEY.to_owned());
     }
     true
+}
+
+/// Whether a plain launch must open the installer, whatever the file is called:
+/// browsers save a second download as `...-install (1).exe`.
+#[cfg(windows)]
+pub fn needs_install() -> bool {
+    option_env!("AZORIA_VARIANT") == Some("technician")
+        && !crate::platform::is_cur_exe_the_installed()
 }
 
 #[cfg(test)]
