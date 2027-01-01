@@ -91,7 +91,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         alignment: Alignment.center,
         child: loadLogo(),
       ),
-      buildTip(context),
+      if (!isAzoriaTechnician) buildTip(context),
       if (isAzoriaTechnician) const TechnicianNameBoard(),
       if (!isOutgoingOnly) buildIDBoard(context),
       if (!isOutgoingOnly) buildPasswordBoard(context),
@@ -298,7 +298,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     final showOneTime = model.approveMode != 'click' &&
         model.verificationMethod != kUsePermanentPassword;
     return Container(
-      margin: EdgeInsets.only(left: 20.0, right: 16, top: 13, bottom: 13),
+      margin: EdgeInsets.only(
+          left: 20.0,
+          right: bind.isIncomingOnly() ? 7 : 16,
+          top: 13,
+          bottom: 13),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
@@ -391,18 +395,22 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   buildTip(BuildContext context) {
     final isOutgoingOnly = bind.isOutgoingOnly();
+    final isIncomingOnly = bind.isIncomingOnly();
     return Padding(
-      padding:
-          const EdgeInsets.only(left: 20.0, right: 16, top: 16.0, bottom: 5),
+      padding: EdgeInsets.only(
+          left: 20.0, right: isIncomingOnly ? 20 : 16, top: 16.0, bottom: 5),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment:
+            isIncomingOnly ? CrossAxisAlignment.center : CrossAxisAlignment.start,
         children: [
           Column(
             children: [
               if (!isOutgoingOnly)
                 Align(
-                  alignment: Alignment.centerLeft,
+                  alignment: isIncomingOnly
+                      ? Alignment.center
+                      : Alignment.centerLeft,
                   child: Text(
                     translate("Your Desktop"),
                     style: Theme.of(context).textTheme.titleLarge,
@@ -416,6 +424,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           if (!isOutgoingOnly)
             Text(
               translate("desk_tip"),
+              textAlign: isIncomingOnly ? TextAlign.center : null,
               overflow: TextOverflow.clip,
               style: Theme.of(context).textTheme.bodySmall,
             ),
@@ -579,7 +588,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       final quitButtonText =
           bind.mainGetBuildinOption(key: kOptionQuitButtonText).trim();
       return Align(
-        alignment: Alignment.centerRight,
+        alignment: Alignment.center,
         child: OutlinedButton(
           onPressed: () {
             SystemNavigator.pop(); // Close the application
