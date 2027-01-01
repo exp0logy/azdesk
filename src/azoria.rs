@@ -27,6 +27,7 @@ const SUPPORT: Client = Client {
     hard: &[
         ("conn-type", "incoming"),
         ("disable-installation", "Y"),
+        ("disable-settings", "Y"),
         ("disable-account", "Y"),
         ("disable-ab", "Y"),
     ],
