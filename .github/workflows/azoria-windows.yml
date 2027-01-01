@@ -1,6 +1,6 @@
 name: Azoria Windows apps
 
-# Builds AzoriaSupport.exe and AzoriaTechnician.exe. The toolchain steps and pins follow the
+# Builds the Azoria Support and Azoria Technician apps. The toolchain steps and pins follow the
 # x86_64 job of flutter-build.yml; keep them in step when merging upstream.
 
 on:
@@ -141,7 +141,12 @@ jobs:
           mkdir dist | Out-Null
           cp -Recurse ./flutter/build/windows/x64/runner/Release ./dist/AzoriaSupport
 
-      # Only librustdesk.dll differs between the two apps.
+      # Windows shows the name in this file in prompts and in Task Manager.
+      - name: Name the technician app
+        shell: bash
+        run: sed -i 's/"Azoria Support"/"Azoria Technician"/' flutter/windows/runner/Runner.rc
+
+      # Only librustdesk.dll and the small exe that loads it differ between the two apps.
       - name: Build the technician app
         env:
           AZORIA_VARIANT: technician
@@ -151,6 +156,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cp -Recurse ./dist/AzoriaSupport ./dist/AzoriaTechnician
           cp -Force ./target/release/librustdesk.dll ./dist/AzoriaTechnician/librustdesk.dll
+          Push-Location flutter
+          flutter build windows --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          cp -Force ./flutter/build/windows/x64/runner/Release/rustdesk.exe ./dist/AzoriaTechnician/rustdesk.exe
           if ((Get-FileHash ./dist/AzoriaSupport/librustdesk.dll).Hash -eq (Get-FileHash ./dist/AzoriaTechnician/librustdesk.dll).Hash) { throw 'Both apps were built with the same settings' }
 
       - name: Test the Azoria settings
@@ -187,12 +197,14 @@ jobs:
           pip3 install --only-binary=:all: --require-hashes -r .github/requirements/portable-pack.txt
           mkdir -p out
           cd libs/portable
-          for app in AzoriaSupport AzoriaTechnician; do
+          for name in "Azoria Support" "Azoria Technician"; do
+            app=${name// /}
+            sed -i "s/\"Azoria [A-Za-z]*\"/\"$name\"/" Cargo.toml
             python3 ./generate.py -f ../../dist/$app/ -o . -e ../../dist/$app/$app.exe
-            mv ../../target/release/rustdesk-portable-packer.exe ../../out/$app.exe
+            mv ../../target/release/rustdesk-portable-packer.exe "../../out/$name.exe"
           done
           # A name ending in install.exe makes the packer open the installer.
-          mv ../../out/AzoriaTechnician.exe ../../out/AzoriaTechnician-install.exe
+          mv "../../out/Azoria Technician.exe" "../../out/Azoria Technician Install.exe"
 
       - name: Upload the apps
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -206,12 +218,15 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           mkdir shots | Out-Null
           $failed = @()
-          function Save-Window($exe, $app, $shot) {
+          function Save-Window($exe, $name, $shot) {
+            $app = $name -replace ' '
+            $label = (Get-Item $exe).VersionInfo.FileDescription
+            if ($label -ne $name) { $script:failed += "$exe is labelled '$label'" }
             Start-Process $exe
             $deadline = (Get-Date).AddSeconds(90)
             do {
               Start-Sleep -Seconds 2
-              $window = Get-Process $app -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like "$app*"
+              $window = Get-Process $app -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like "$name*"
             } until ($window -or (Get-Date) -gt $deadline)
             if (-not $window) { $script:failed += $shot }
             # Let the first frame and the ID arrive.
@@ -222,16 +237,17 @@ jobs:
             $bitmap.Save("$PWD/shots/$shot.png")
             Get-Process "$app*" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           }
-          Save-Window ./out/AzoriaSupport.exe AzoriaSupport AzoriaSupport
-          Save-Window ./out/AzoriaTechnician-install.exe AzoriaTechnician AzoriaTechnician-installer
-          Start-Process ./out/AzoriaTechnician-install.exe -ArgumentList '--silent-install'
+          Save-Window './out/Azoria Support.exe' 'Azoria Support' 'Azoria Support'
+          Save-Window './out/Azoria Technician Install.exe' 'Azoria Technician' 'Azoria Technician Install'
+          Start-Process './out/Azoria Technician Install.exe' -ArgumentList '--silent-install'
           $installed = "$env:ProgramFiles\AzoriaTechnician\AzoriaTechnician.exe"
           $deadline = (Get-Date).AddSeconds(120)
           do {
             Start-Sleep -Seconds 2
             $ready = (Test-Path $installed) -and (Test-Path Registry::HKEY_CLASSES_ROOT\.azoriatechnician)
           } until ($ready -or (Get-Date) -gt $deadline)
-          if ($ready) { Save-Window $installed AzoriaTechnician AzoriaTechnician } else { $failed += 'AzoriaTechnician installation' }
+          if ($ready) { Save-Window $installed 'Azoria Technician' 'Azoria Technician' } else { $failed += 'Azoria Technician installation' }
+          if (-not (Test-Path "$env:PUBLIC\Desktop\Azoria Technician.lnk")) { $failed += 'Azoria Technician desktop shortcut' }
           if (Get-Service AzoriaTechnician -ErrorAction SilentlyContinue) { throw 'The connect-only app installed a background service' }
           if ($failed) { throw "Did not open or install: $($failed -join ', ')" }
 

@@ -2,10 +2,10 @@
 
 | App | For | What it does |
 | --- | --- | --- |
-| `AzoriaSupport.exe` | Customers | Shows an ID and a one-time password. Can only receive a connection, runs without installing. Asks for administrator rights when it opens, and still works with limits if they are refused. Has no settings screen, so a proxy cannot be entered in it. |
-| `AzoriaTechnician-install.exe` | Azoria staff | Installs the connecting app: enter a customer's ID and password to connect. Nobody can connect to it, and it does not run without installing. It asks the technician for a preferred name, which the customer sees on connection. |
+| `Azoria Support.exe` | Customers | Shows an ID and a one-time password. Can only receive a connection, runs without installing. Asks for administrator rights when it opens, and still works with limits if they are refused. Has no settings screen, so a proxy cannot be entered in it. |
+| `Azoria Technician Install.exe` | Azoria staff | Installs the connecting app: enter a customer's ID and password to connect. Nobody can connect to it, and it does not run without installing. It asks the technician for a preferred name, which the customer sees on connection. |
 
-Both come from the same source. `AZORIA_VARIANT=support` or `technician` selects one at build time; with neither set, the app keeps RustDesk's name and behaviour (the Azoria colours and icons apply to every build). Their settings are in [`src/azoria.rs`](../src/azoria.rs).
+Both come from the same source. `AZORIA_VARIANT=support` or `technician` selects one at build time; with neither set, the app keeps RustDesk's name and behaviour (the Azoria colours and icons apply to every build). Their settings are in [`src/azoria.rs`](../src/azoria.rs). People see the names with spaces; the install folder, process and link names have none (`AzoriaSupport`, `AzoriaTechnician`).
 
 ## Set the server
 

@@ -8,6 +8,12 @@ import 'package:get/get.dart';
 // Read by `technician_name()` in src/azoria.rs.
 const _kOptionTechnicianName = 'azoria-technician-name';
 
+/// Must match `display_name()` in src/azoria.rs: the app finds its window by this title.
+String get appDisplayName {
+  final name = bind.mainGetBuildinOption(key: 'azoria-display-name');
+  return name.isEmpty ? bind.mainGetAppNameSync() : name;
+}
+
 bool get isAzoriaTechnician => bind.isCustomClient() && bind.isOutgoingOnly();
 
 final _technicianName =

@@ -12,10 +12,14 @@ const SERVER_PUBLIC_KEY: &str = "";
 
 // Set in flutter/lib/common/azoria.dart.
 const TECHNICIAN_NAME: &str = "azoria-technician-name";
+// Read in flutter/lib/common/azoria.dart.
+const DISPLAY_NAME: &str = "azoria-display-name";
 
 struct Client {
     // Also the executable, install folder, service and URI scheme name, so no spaces.
     app_name: &'static str,
+    // What people see: window titles, messages and shortcuts.
+    display_name: &'static str,
     hard: &'static [(&'static str, &'static str)],
     builtin: &'static [(&'static str, &'static str)],
     options: &'static [(&'static str, &'static str)],
@@ -24,6 +28,7 @@ struct Client {
 /// For the person being helped: can be controlled, can never control.
 const SUPPORT: Client = Client {
     app_name: "AzoriaSupport",
+    display_name: "Azoria Support",
     hard: &[
         ("conn-type", "incoming"),
         ("disable-installation", "Y"),
@@ -44,6 +49,7 @@ const SUPPORT: Client = Client {
 /// For Azoria staff: can control, can never be controlled. Has to be installed.
 const TECHNICIAN: Client = Client {
     app_name: "AzoriaTechnician",
+    display_name: "Azoria Technician",
     hard: &[("conn-type", "outgoing")],
     builtin: &[
         (keys::OPTION_HIDE_SERVER_SETTINGS, "Y"),
@@ -71,10 +77,10 @@ pub fn load_client() -> bool {
         .write()
         .unwrap()
         .extend(client.hard.iter().map(owned));
-    config::BUILTIN_SETTINGS
-        .write()
-        .unwrap()
-        .extend(client.builtin.iter().map(owned));
+    let mut builtin = config::BUILTIN_SETTINGS.write().unwrap();
+    builtin.extend(client.builtin.iter().map(owned));
+    builtin.insert(DISPLAY_NAME.to_owned(), client.display_name.to_owned());
+    drop(builtin);
     let mut options = config::OVERWRITE_SETTINGS.write().unwrap();
     options.extend(client.options.iter().map(owned));
     if !SERVER.is_empty() {
@@ -85,6 +91,13 @@ pub fn load_client() -> bool {
         options.insert(keys::OPTION_KEY.to_owned(), SERVER_PUBLIC_KEY.to_owned());
     }
     true
+}
+
+/// The app name with spaces, or the plain app name outside the Azoria clients.
+pub fn display_name() -> String {
+    option_env!("AZORIA_VARIANT")
+        .and_then(client)
+        .map_or_else(crate::get_app_name, |c| c.display_name.to_owned())
 }
 
 /// The name to show the customer, or `None` outside the technician app.
@@ -128,6 +141,14 @@ mod tests {
         assert!(has("support", "incoming"));
         assert!(has("technician", "outgoing"));
         assert!(client("").is_none());
+    }
+
+    #[test]
+    fn only_the_display_name_has_spaces() {
+        for client in [&SUPPORT, &TECHNICIAN] {
+            assert!(!client.app_name.contains(' '));
+            assert_eq!(client.display_name.replace(' ', ""), client.app_name);
+        }
     }
 
     #[test]
